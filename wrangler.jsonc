@@ -73,11 +73,7 @@
     // 台灣不使用日光節約時間，固定 UTC+8：04:00 Asia/Taipei = 20:00 UTC（前一天）；
     // 08:00 Asia/Taipei = 00:00 UTC；03:00 Asia/Taipei = 19:00 UTC（前一天）。
     // 19:00 UTC 的分派邏輯見 src/maintenance/cleanup.ts 的 CLEANUP_CRON。
-    "crons": [
-      "0 20 * * *",
-      "0 0 * * *",
-      "0 19 * * *"
-    ]
+    "crons": []
   },
   // 測試環境：`npm run deploy -- --env staging`。
   // 獨立的 Worker／D1／Queue／secrets（secrets 要用 `wrangler secret put <NAME> --env staging`
