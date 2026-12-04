@@ -261,7 +261,7 @@ export async function ensureAccountRegistered(
     username?: string;
     account_type?: string;
     profile_picture_url?: string;
-  }>('me', { fields: 'id,username,account_type,profile_picture_url' });
+  }>('17841434502400783', { fields: 'id,username,profile_picture_url' });
   if (!res.ok || !res.data?.id) {
     const reason = res.failure?.nonRetryableReason ?? (res.failure?.networkError ? 'network_error' : 'http_error');
     const detail = res.failure?.metaErrorMessage
