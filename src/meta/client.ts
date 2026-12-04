@@ -50,7 +50,8 @@ export class MetaClient {
     // 包一層 arrow function，避免把全域 fetch 存成 method 後 this 綁到 MetaClient
     // 實例 → Cloudflare Workers 會拋 "Illegal invocation"（Node 較寬鬆不會）。
     this.doFetch = cfg.fetchImpl ?? ((input, init) => fetch(input, init));
-    this.baseUrl = cfg.baseUrl ?? 'https://graph.instagram.com';
+    this.baseUrl = cfg.baseUrl ?? (cfg.accessToken.startsWith('IG') ? 'https://graph.instagram.com' :
+    'https://graph.facebook.com');
   }
 
   async get<T = unknown>(path: string, params: Record<string, string> = {}): Promise<MetaCallResult<T>> {
