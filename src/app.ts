@@ -28,6 +28,18 @@ export type AppBindings = {
 export function createApp() {
   const app = new Hono<{ Bindings: AppBindings }>();
 
+  // 全站資安 HTTP 標頭：防點擊劫持、MIME 嗅探與強制 HTTPS
+  app.use('*', async (c, next) => {
+    await next();
+    c.header('X-Content-Type-Options', 'nosniff');
+    c.header('X-Frame-Options', 'DENY');
+    c.header('Referrer-Policy', 'strict-origin-when-cross-origin');
+    c.header('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+    if (c.req.url.startsWith('https://')) {
+      c.header('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+    }
+  });
+
   // 根路徑導向後台登入頁。靜態資產的 index.html 在 / 會渲染空白（SPA base 是 /admin），
   // 因此 wrangler.jsonc 的 assets.run_worker_first 讓 / 先進 Worker、走這條 302。
   app.get('/', (c) => c.redirect('/admin', 302));

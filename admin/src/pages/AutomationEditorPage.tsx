@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { AppHeader } from '../components/AppHeader';
-import { apiGet, apiPost, type ApiError } from '../api/client';
+import { apiDelete, apiGet, apiPost, type ApiError } from '../api/client';
 
 type MatchType = 'contains_any' | 'exact_any' | 'all_comments';
 
@@ -212,6 +212,22 @@ export function AutomationEditorPage() {
     }
   }
 
+  /** 刪除目前的自動化規則並返回首頁 */
+  async function handleDelete() {
+    if (!savedId) return;
+    if (!window.confirm(`確定要永久刪除自動化「${name || '未命名'}」嗎？`)) return;
+    setError(null);
+    setNotice(null);
+    setBusy(true);
+    try {
+      await apiDelete(`/api/admin/automations/${savedId}`);
+      navigate('/');
+    } catch (err) {
+      setError((err as ApiError).message || '刪除失敗');
+      setBusy(false);
+    }
+  }
+
   if (loading) {
     return (
       <>
@@ -226,7 +242,7 @@ export function AutomationEditorPage() {
   return (
     <>
       <AppHeader />
-      <div className="container container-narrow">
+      <div className="container">
         <Link to="/" className="back-link">
           ← 返回首頁
         </Link>
@@ -288,6 +304,7 @@ export function AutomationEditorPage() {
           </div>
         ) : null}
 
+        <div className="editor-split">
         <div className="card">
           {/* 基本 */}
           <div className="form-section">
@@ -416,6 +433,17 @@ export function AutomationEditorPage() {
 
           <div className="btn-row">
             {!savedId ? <span className="field-help is-inline">先儲存才能啟用</span> : null}
+            {savedId ? (
+              <button
+                type="button"
+                className="btn btn-danger"
+                style={{ marginRight: 'auto' }}
+                onClick={handleDelete}
+                disabled={busy}
+              >
+                刪除自動化
+              </button>
+            ) : null}
             <button className="btn btn-outline" onClick={handleSave} disabled={busy}>
               {busy ? '處理中…' : '儲存'}
             </button>
@@ -429,6 +457,43 @@ export function AutomationEditorPage() {
               </button>
             )}
           </div>
+        </div>
+
+        {/* 右側即時 IG 互動預覽卡片 */}
+        <aside className="editor-preview-card">
+          <div className="preview-title">📱 即時 IG 互動預覽</div>
+          <div className="preview-section-label">觸發條件</div>
+          <div className="preview-meta">
+            {matchType === 'all_comments'
+              ? '所有留言皆會觸發'
+              : keywords.length > 0
+                ? `關鍵字：${keywords.join('、')}`
+                : '尚未設定關鍵字'}
+          </div>
+
+          {!storyMode && publicReplyEnabled ? (
+            <>
+              <div className="preview-section-label">公開留言回覆（隨機擇一）</div>
+              <div className="preview-comment-box">
+                {variants.find((v) => v.trim()) || '（尚未填寫公開回覆內容）'}
+              </div>
+            </>
+          ) : null}
+
+          {privateReplyEnabled ? (
+            <>
+              <div className="preview-section-label">對方收到的私訊 DM</div>
+              <div className="preview-dm-bubble">
+                {openingDm.trim() || '（在左側輸入私訊內容，這裡會即時預覽）'}
+                {buttonEnabled && buttonText.trim() && buttonUrl.trim() ? (
+                  <div className="preview-dm-btn">{buttonText.trim()} ↗</div>
+                ) : null}
+              </div>
+            </>
+          ) : (
+            <div className="preview-meta" style={{ marginTop: 12 }}>目前已關閉私訊回覆</div>
+          )}
+        </aside>
         </div>
       </div>
     </>

@@ -39,3 +39,23 @@ export async function apiPost<T = unknown>(path: string, body: unknown): Promise
 
   return (await res.json()) as T;
 }
+
+/** 發送 DELETE 請求（供刪除自動化規則使用） */
+export async function apiDelete<T = unknown>(path: string): Promise<T> {
+  const res = await fetch(path, {
+    method: 'DELETE',
+    credentials: 'include',
+  });
+  if (!res.ok) {
+    let message = '刪除失敗，請稍後再試。';
+    try {
+      const data = (await res.json()) as { error?: string };
+      if (data.error) message = data.error;
+    } catch {
+      // 忽略非 JSON 回應
+    }
+    const err: ApiError = { status: res.status, message };
+    throw err;
+  }
+  return (await res.json()) as T;
+}

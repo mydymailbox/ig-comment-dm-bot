@@ -354,5 +354,17 @@ export function createAutomationRoutes() {
     return c.json({ ok: true });
   });
 
+  // DELETE /api/admin/automations/:id —— 刪除指定自動化規則與其關鍵字／公開回覆版本
+  app.delete('/:id', async (c) => {
+    const id = c.req.param('id');
+    const db = createDb(c.env.DB);
+    const existing = await db.select().from(automations).where(eq(automations.id, id)).limit(1);
+    if (existing.length === 0) return c.json({ error: '自動化不存在' }, 404);
+    await db.delete(automationKeywords).where(eq(automationKeywords.automationId, id));
+    await db.delete(publicReplyVariants).where(eq(publicReplyVariants.automationId, id));
+    await db.delete(automations).where(eq(automations.id, id));
+    return c.json({ ok: true });
+  });
+
   return app;
 }

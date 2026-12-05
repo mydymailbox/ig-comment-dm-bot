@@ -1,6 +1,6 @@
 // 首頁：IG 個人頁式版面——頁首（帳號＋今日統計＋系統控制）、限動圓圈列、貼文九宮格。
 // 取代原本的儀表板與貼文兩頁。
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { AppHeader } from '../components/AppHeader';
 import { apiGet, apiPost, type ApiError } from '../api/client';
@@ -312,6 +312,8 @@ export function HomePage() {
   const [syncNotice, setSyncNotice] = useState<string | null>(null);
   const [syncErrors, setSyncErrors] = useState<string[]>([]);
   const [togglingId, setTogglingId] = useState<string | null>(null);
+  const [postQuery, setPostQuery] = useState('');
+  const [postFilter, setPostFilter] = useState<'all' | 'active' | 'paused' | 'none'>('all');
 
   const load = useCallback(async () => {
     try {
@@ -433,6 +435,16 @@ export function HomePage() {
   // 限動與貼文分流；成效數據以 media id 對 overview join。
   const stories = media.filter((m) => m.mediaType === 'STORY');
   const posts = media.filter((m) => m.mediaType !== 'STORY');
+  const filteredPosts = useMemo(() => {
+    const q = postQuery.trim().toLowerCase();
+    return posts.filter((p) => {
+      if (postFilter === 'active' && p.automationStatus !== 'active') return false;
+      if (postFilter === 'paused' && (!p.automationId || p.automationStatus === 'active')) return false;
+      if (postFilter === 'none' && p.automationId) return false;
+      if (q && !(p.caption ?? '').toLowerCase().includes(q)) return false;
+      return true;
+    });
+  }, [posts, postQuery, postFilter]);
   const statsByMediaId = new Map(
     overview.filter((a) => a.media).map((a) => [a.media!.id, a.stats]),
   );
@@ -472,56 +484,68 @@ export function HomePage() {
           </div>
         ) : null}
 
-        {/* IG 個人頁式頁首 */}
+        {/* IG 個人頁式頁首 ＋ 4 張清晰 KPI 數據卡 */}
         {status ? (
-          <div className="profile-header">
-            <div className="profile-avatar">
-              {status.account?.profilePictureUrl ? (
-                <img src={status.account.profilePictureUrl} alt="" />
-              ) : (
-                <span className="profile-avatar-fallback">IG</span>
-              )}
-            </div>
-            <div className="profile-main">
-              <div className="profile-name-row">
-                <span className="profile-username">
-                  {status.account?.username ? `@${status.account.username}` : '（尚未同步帳號）'}
-                </span>
-                <span className={`badge ${status.emergencyStop ? 'badge-danger' : 'badge-success'}`}>
-                  {status.emergencyStop ? '緊急停止中' : '運作中'}
-                </span>
+          <>
+            <div className="profile-header">
+              <div className="profile-avatar">
+                {status.account?.profilePictureUrl ? (
+                  <img src={status.account.profilePictureUrl} alt="" />
+                ) : (
+                  <span className="profile-avatar-fallback">IG</span>
+                )}
               </div>
-              <div className="profile-stats">
-                <span>
-                  符合 <strong>{status.total.matched}</strong>
-                  <em className="stat-sub">今日 {status.today.matched}</em>
-                </span>
-                <span>
-                  公開回覆 <strong>{status.total.publicReplySuccess}</strong>
-                  <em className="stat-sub">今日 {status.today.publicReplySuccess}</em>
-                </span>
-                <span>
-                  DM <strong>{status.total.dmSuccess}</strong>
-                  <em className="stat-sub">今日 {status.today.dmSuccess}</em>
-                </span>
-                <span className={status.total.failures > 0 ? 'is-danger' : ''}>
-                  失敗 <strong>{status.total.failures}</strong>
-                  <em className="stat-sub">今日 {status.today.failures}</em>
-                </span>
+              <div className="profile-main">
+                <div className="profile-name-row">
+                  <span className="profile-username">
+                    {status.account?.username ? `@${status.account.username}` : '（尚未同步帳號）'}
+                  </span>
+                  <span className={`badge ${status.emergencyStop ? 'badge-danger' : 'badge-success'}`}>
+                    {status.emergencyStop ? '緊急停止中' : '自動回覆運作中'}
+                  </span>
+                </div>
+                <div className="profile-sub-note">
+                  系統 24 小時即時監聽留言 Webhook，命中關鍵字即自動公開回覆與發送私訊
+                </div>
+              </div>
+              <div className="profile-actions">
+                <button className="btn btn-outline btn-sm" onClick={sync} disabled={syncing}>
+                  {syncing ? '同步中…' : '↻ 同步最新貼文'}
+                </button>
+                <button
+                  className={`btn btn-sm ${status.emergencyStop ? 'btn-primary' : 'btn-danger'}`}
+                  onClick={toggleEmergency}
+                >
+                  {status.emergencyStop ? '恢復系統' : '緊急停止'}
+                </button>
               </div>
             </div>
-            <div className="profile-actions">
-              <button className="btn btn-ghost btn-sm" onClick={sync} disabled={syncing}>
-                {syncing ? '同步中…' : '↻ 同步'}
-              </button>
-              <button
-                className={`btn btn-sm ${status.emergencyStop ? 'btn-primary' : 'btn-danger'}`}
-                onClick={toggleEmergency}
-              >
-                {status.emergencyStop ? '恢復系統' : '緊急停止'}
-              </button>
+
+            <div className="stat-grid kpi-enhanced-grid">
+              <div className="stat-card">
+                <div className="stat-label">符合關鍵字留言</div>
+                <div className="stat-value">{status.total.matched.toLocaleString()}</div>
+                <div className="stat-delta">今日 +{status.today.matched.toLocaleString()}</div>
+              </div>
+              <div className="stat-card">
+                <div className="stat-label">成功公開回覆</div>
+                <div className="stat-value">{status.total.publicReplySuccess.toLocaleString()}</div>
+                <div className="stat-delta">今日 +{status.today.publicReplySuccess.toLocaleString()}</div>
+              </div>
+              <div className="stat-card">
+                <div className="stat-label">成功發送私訊 DM</div>
+                <div className="stat-value is-primary">{status.total.dmSuccess.toLocaleString()}</div>
+                <div className="stat-delta is-success">今日 +{status.today.dmSuccess.toLocaleString()}</div>
+              </div>
+              <div className="stat-card">
+                <div className="stat-label">執行失敗次數</div>
+                <div className={`stat-value ${status.total.failures > 0 ? 'is-danger' : 'is-muted'}`}>
+                  {status.total.failures.toLocaleString()}
+                </div>
+                <div className="stat-delta">今日 {status.today.failures.toLocaleString()}</div>
+              </div>
             </div>
-          </div>
+          </>
         ) : null}
 
         {status?.series ? <DmTrendChart series={status.series} /> : null}
@@ -532,6 +556,7 @@ export function HomePage() {
             <div className="section-head">
               <span className="section-heading">未綁定的自動化</span>
               <span className="count">{pendingAutomations.length}</span>
+              <span className="section-hint">點擊標籤可進入編輯或刪除</span>
             </div>
             <div className="pending-row">
               {pendingAutomations.map((a) => (
@@ -576,21 +601,55 @@ export function HomePage() {
           </div>
         </div>
 
-        {/* 貼文九宮格 */}
+        {/* 貼文九宮格（含即時搜尋與狀態篩選） */}
         <section>
-          <div className="section-head">
-            <span className="section-heading">貼文</span>
-            <span className="count">{posts.length}</span>
+          <div className="posts-toolbar">
+            <div className="section-head" style={{ margin: 0 }}>
+              <span className="section-heading">貼文與 Reels</span>
+              <span className="count">{filteredPosts.length} / {posts.length}</span>
+            </div>
+            <div className="posts-filter-controls">
+              <input
+                type="search"
+                className="input posts-search-input"
+                value={postQuery}
+                onChange={(e) => setPostQuery(e.target.value)}
+                placeholder="搜尋貼文文案關鍵字…"
+              />
+              <div className="filter-pills">
+                {(
+                  [
+                    ['all', '全部'],
+                    ['active', '啟用中'],
+                    ['paused', '已暫停'],
+                    ['none', '未設定'],
+                  ] as const
+                ).map(([key, label]) => (
+                  <button
+                    key={key}
+                    type="button"
+                    className={`filter-pill ${postFilter === key ? 'is-active' : ''}`}
+                    onClick={() => setPostFilter(key)}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            </div>
           </div>
           {loading ? (
             <div className="state-note">載入中…</div>
           ) : posts.length === 0 ? (
             <div className="card">
-              <div className="state-note">尚無貼文。按上方「↻ 同步」從 Instagram 抓取。</div>
+              <div className="state-note">尚無貼文。按上方「↻ 同步最新貼文」從 Instagram 抓取。</div>
+            </div>
+          ) : filteredPosts.length === 0 ? (
+            <div className="card">
+              <div className="state-note">沒有符合搜尋或篩選條件的貼文。</div>
             </div>
           ) : (
           <div className="media-grid">
-            {posts.map((m) => {
+            {filteredPosts.map((m) => {
               const stats = statsByMediaId.get(m.id);
               return (
                 <div className="media-card" key={m.id}>
