@@ -79,6 +79,12 @@ export function AutomationEditorPage() {
   const [error, setError] = useState<string | null>(null);
   const [activationErrors, setActivationErrors] = useState<string[]>([]);
   const [notice, setNotice] = useState<string | null>(null);
+  const [previewTab, setPreviewTab] = useState<'dm' | 'comment'>('dm');
+  const [previewVariantIdx, setPreviewVariantIdx] = useState(0);
+  const [accountPreview, setAccountPreview] = useState<{ username: string; avatar: string | null }>({
+    username: 'your_account',
+    avatar: null,
+  });
 
   const load = useCallback(async () => {
     if (!automationId) return;
@@ -112,6 +118,19 @@ export function AutomationEditorPage() {
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     void load();
+    // 載入自己的 IG 頭像與帳號名稱，供右側擬真手機預覽顯示
+    apiGet<{ account: { username: string | null; profilePictureUrl: string | null } | null }>(
+      '/api/admin/system/status',
+    )
+      .then((res) => {
+        if (res.account?.username) {
+          setAccountPreview({
+            username: res.account.username,
+            avatar: res.account.profilePictureUrl,
+          });
+        }
+      })
+      .catch(() => undefined);
   }, [load]);
 
   function addKeyword() {
@@ -459,40 +478,156 @@ export function AutomationEditorPage() {
           </div>
         </div>
 
-        {/* 右側即時 IG 互動預覽卡片 */}
+        {/* 右側擬真手機 IG 留言／私訊雙模式即時預覽 */}
         <aside className="editor-preview-card">
-          <div className="preview-title">📱 即時 IG 互動預覽</div>
-          <div className="preview-section-label">觸發條件</div>
-          <div className="preview-meta">
-            {matchType === 'all_comments'
-              ? '所有留言皆會觸發'
-              : keywords.length > 0
-                ? `關鍵字：${keywords.join('、')}`
-                : '尚未設定關鍵字'}
+          <div className="preview-header-row">
+            <div className="preview-title" style={{ margin: 0 }}>📱 IG 真實樣式預覽</div>
+            <div className="preview-tabs">
+              {!storyMode ? (
+                <button
+                  type="button"
+                  className={`preview-tab-btn ${previewTab === 'comment' ? 'is-active' : ''}`}
+                  onClick={() => setPreviewTab('comment')}
+                >
+                  💬 留言區
+                </button>
+              ) : null}
+              <button
+                type="button"
+                className={`preview-tab-btn ${previewTab === 'dm' || storyMode ? 'is-active' : ''}`}
+                onClick={() => setPreviewTab('dm')}
+              >
+                ✉️ 私訊 DM
+              </button>
+            </div>
           </div>
 
-          {!storyMode && publicReplyEnabled ? (
-            <>
-              <div className="preview-section-label">公開留言回覆（隨機擇一）</div>
-              <div className="preview-comment-box">
-                {variants.find((v) => v.trim()) || '（尚未填寫公開回覆內容）'}
-              </div>
-            </>
-          ) : null}
+          <div className="ig-phone-frame">
+            <div className="ig-phone-notch" />
 
-          {privateReplyEnabled ? (
-            <>
-              <div className="preview-section-label">對方收到的私訊 DM</div>
-              <div className="preview-dm-bubble">
-                {openingDm.trim() || '（在左側輸入私訊內容，這裡會即時預覽）'}
-                {buttonEnabled && buttonText.trim() && buttonUrl.trim() ? (
-                  <div className="preview-dm-btn">{buttonText.trim()} ↗</div>
+            {!storyMode && previewTab === 'comment' ? (
+              /* 模擬 IG 留言區畫面 */
+              <div className="ig-screen">
+                <div className="ig-sheet-handle" />
+                <div className="ig-sheet-title">留言</div>
+
+                <div className="ig-comment-list">
+                  {/* 粉絲留言 */}
+                  <div className="ig-comment-item">
+                    <div className="ig-mini-avatar is-fan">F</div>
+                    <div className="ig-comment-content">
+                      <div className="ig-comment-meta">
+                        <strong>fan_user</strong>
+                        <span>1 分鐘</span>
+                      </div>
+                      <div className="ig-comment-text">
+                        {matchType === 'all_comments'
+                          ? '好讚！想了解！'
+                          : keywords[0] || '（輸入關鍵字預覽粉絲留言）'}
+                      </div>
+                      <div className="ig-comment-actions">回覆</div>
+                    </div>
+                    <span className="ig-heart">♡</span>
+                  </div>
+
+                  {/* 自動公開回覆 */}
+                  {publicReplyEnabled ? (
+                    <div className="ig-comment-item is-reply">
+                      <div className="ig-mini-avatar">
+                        {accountPreview.avatar ? (
+                          <img src={accountPreview.avatar} alt="" />
+                        ) : (
+                          accountPreview.username[0]?.toUpperCase() || 'I'
+                        )}
+                      </div>
+                      <div className="ig-comment-content">
+                        <div className="ig-comment-meta">
+                          <strong>{accountPreview.username}</strong>
+                          <span className="ig-author-pill">作者</span>
+                          <span>剛剛</span>
+                        </div>
+                        <div className="ig-comment-text">
+                          {(() => {
+                            const validList = variants.map((v) => v.trim()).filter(Boolean);
+                            if (validList.length === 0) return '（尚未填寫公開回覆內容）';
+                            return validList[previewVariantIdx % validList.length];
+                          })()}
+                        </div>
+                        <div className="ig-comment-actions">回覆</div>
+                      </div>
+                      <span className="ig-heart">♡</span>
+                    </div>
+                  ) : (
+                    <div className="ig-preview-muted-note">目前已關閉公開回覆（只會發送私訊）</div>
+                  )}
+                </div>
+
+                {publicReplyEnabled && variants.filter((v) => v.trim()).length > 1 ? (
+                  <button
+                    type="button"
+                    className="ig-shuffle-btn"
+                    onClick={() => setPreviewVariantIdx((n) => n + 1)}
+                  >
+                    🎲 切換預覽下一則隨機回覆版本
+                  </button>
                 ) : null}
+
+                <div className="ig-bottom-bar">
+                  <div className="ig-input-pill">以 {accountPreview.username} 身分留言…</div>
+                </div>
               </div>
-            </>
-          ) : (
-            <div className="preview-meta" style={{ marginTop: 12 }}>目前已關閉私訊回覆</div>
-          )}
+            ) : (
+              /* 模擬 IG 私訊小盒子（DM）畫面 */
+              <div className="ig-screen">
+                <div className="ig-dm-topbar">
+                  <span className="ig-dm-back">‹</span>
+                  <div className="ig-mini-avatar">
+                    {accountPreview.avatar ? (
+                      <img src={accountPreview.avatar} alt="" />
+                    ) : (
+                      accountPreview.username[0]?.toUpperCase() || 'I'
+                    )}
+                  </div>
+                  <div className="ig-dm-user">
+                    <strong>{accountPreview.username}</strong>
+                    <span>Instagram</span>
+                  </div>
+                </div>
+
+                <div className="ig-dm-body">
+                  <div className="ig-dm-time">今天 剛剛</div>
+
+                  {privateReplyEnabled ? (
+                    <div className="ig-dm-row">
+                      <div className="ig-mini-avatar is-sm">
+                        {accountPreview.avatar ? (
+                          <img src={accountPreview.avatar} alt="" />
+                        ) : (
+                          accountPreview.username[0]?.toUpperCase() || 'I'
+                        )}
+                      </div>
+                      <div className="ig-dm-card-bubble">
+                        <div className="ig-dm-card-text">
+                          {openingDm.trim() || '（在左側輸入私訊內容，這裡會即時呈現 IG 對話氣泡）'}
+                        </div>
+                        {buttonEnabled && buttonText.trim() ? (
+                          <div className="ig-dm-card-cta">
+                            {buttonText.trim()}
+                          </div>
+                        ) : null}
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="ig-preview-muted-note">目前已關閉私訊 DM 回覆</div>
+                  )}
+                </div>
+
+                <div className="ig-bottom-bar">
+                  <div className="ig-input-pill">發送訊息…</div>
+                </div>
+              </div>
+            )}
+          </div>
         </aside>
         </div>
       </div>
