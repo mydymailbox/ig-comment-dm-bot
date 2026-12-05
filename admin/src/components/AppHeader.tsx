@@ -56,8 +56,8 @@ export function AppHeader() {
   return (
     <header className="app-header">
       <NavLink to="/" className="app-brand">
-        <span className="dot" />
-        Instagram Comment DM Bot
+        <span className="brand-badge-icon">IG</span>
+        <span>Instagram Comment DM Bot</span>
       </NavLink>
       <div className="app-header-right">
         <div className="nav-menu">

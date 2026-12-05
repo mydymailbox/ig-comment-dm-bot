@@ -2,7 +2,6 @@
 // 取代原本的儀表板與貼文兩頁。
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router';
-import { AppHeader } from '../components/AppHeader';
 import { apiGet, apiPost, type ApiError } from '../api/client';
 
 interface StatCounts {
@@ -314,6 +313,8 @@ export function HomePage() {
   const [togglingId, setTogglingId] = useState<string | null>(null);
   const [postQuery, setPostQuery] = useState('');
   const [postFilter, setPostFilter] = useState<'all' | 'active' | 'paused' | 'none'>('all');
+  const [activeTab, setActiveTab] = useState<'posts' | 'stories' | 'analytics'>('posts');
+  const [adminEmail, setAdminEmail] = useState('');
 
   const load = useCallback(async () => {
     try {
@@ -336,7 +337,19 @@ export function HomePage() {
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     void load();
+    apiGet<{ email: string }>('/api/admin/auth/me')
+      .then((r) => setAdminEmail(r.email))
+      .catch(() => setAdminEmail(''));
   }, [load]);
+
+  async function logout() {
+    try {
+      await apiPost('/api/admin/auth/logout', {});
+    } catch {
+      /* 忽略登出錯誤 */
+    }
+    navigate('/login');
+  }
 
   // 操作類 API 的統一錯誤處理：session 過期（401）導回登入頁；其他錯誤顯示在頂端
   // 並自動捲上去——使用者常在頁面下方操作，錯誤固定顯示在頂端會完全看不到，
@@ -459,85 +472,186 @@ export function HomePage() {
   }
 
   return (
-    <>
-      <AppHeader />
-      <div className="container page-stack">
-        {error || syncNotice || syncErrors.length > 0 ? (
-          <div className="stack-sm">
-            {error ? <div className="alert alert-danger">{error}</div> : null}
-            {syncNotice ? <div className="alert alert-success">{syncNotice}</div> : null}
-            {syncErrors.map((e, i) => (
-              <div key={i} className="alert alert-danger">
-                {e}
-              </div>
-            ))}
+    <div className="dashboard-shell">
+      {/* 左側固定現代化側邊欄 */}
+      <aside className="dashboard-sidebar">
+        <div className="sidebar-brand" onClick={() => setActiveTab('posts')}>
+          <span className="brand-badge-icon">IG</span>
+          <div>
+            <div className="sidebar-brand-title">IG Comment Bot</div>
+            <div className="sidebar-brand-sub">自動回覆與私訊後台</div>
           </div>
-        ) : null}
+        </div>
 
-        {status && status.circuitBreakerStatus === 'open' ? (
-          <div className="alert alert-danger">
-            熔斷器已「自動」開啟：系統偵測到連續 Meta API 失敗，暫停所有發送以保護你的帳號（不是你操作的）。
-            確認 Instagram 沒有異常後，按「熔斷復歸」恢復發送。
-            <button className="btn btn-sm btn-primary alert-cta" onClick={resetCircuitBreaker}>
-              熔斷復歸
+        {/* 帳號狀態與快捷控制卡 */}
+        <div className="sidebar-account-card">
+          <div className="sidebar-account-top">
+            <div className="sidebar-avatar">
+              {status?.account?.profilePictureUrl ? (
+                <img src={status.account.profilePictureUrl} alt="" />
+              ) : (
+                <span>IG</span>
+              )}
+            </div>
+            <div style={{ minWidth: 0 }}>
+              <div className="sidebar-username">
+                {status?.account?.username ? `@${status.account.username}` : '尚未同步帳號'}
+              </div>
+              <span className={`badge ${status?.emergencyStop ? 'badge-danger' : 'badge-success'}`}>
+                {status?.emergencyStop ? '緊急停止中' : '自動回覆運作中'}
+              </span>
+            </div>
+          </div>
+          <div className="sidebar-account-btns">
+            <button className="btn btn-primary btn-sm" style={{ width: '100%' }} onClick={sync} disabled={syncing}>
+              {syncing ? '同步中…' : '↻ 同步最新貼文'}
+            </button>
+            {status ? (
+              <button
+                className={`btn btn-sm ${status.emergencyStop ? 'btn-primary' : 'btn-danger'}`}
+                style={{ width: '100%' }}
+                onClick={toggleEmergency}
+              >
+                {status.emergencyStop ? '恢復系統運作' : '緊急停止發送'}
+              </button>
+            ) : null}
+          </div>
+        </div>
+
+        {/* 工作區導覽分頁 */}
+        <div>
+          <div className="sidebar-group-label">工作區</div>
+          <nav className="sidebar-nav">
+            <button
+              type="button"
+              className={`sidebar-nav-btn ${activeTab === 'posts' ? 'is-active' : ''}`}
+              onClick={() => setActiveTab('posts')}
+            >
+              <span>📋 貼文與自動化</span>
+              <span className="sidebar-count">{posts.length}</span>
+            </button>
+            <button
+              type="button"
+              className={`sidebar-nav-btn ${activeTab === 'stories' ? 'is-active' : ''}`}
+              onClick={() => setActiveTab('stories')}
+            >
+              <span>⭕ 限時動態</span>
+              <span className="sidebar-count">{stories.length}</span>
+            </button>
+            <button
+              type="button"
+              className={`sidebar-nav-btn ${activeTab === 'analytics' ? 'is-active' : ''}`}
+              onClick={() => setActiveTab('analytics')}
+            >
+              <span>📈 成效趨勢圖表</span>
+            </button>
+          </nav>
+        </div>
+
+        {/* 快捷新增規則 */}
+        <div>
+          <div className="sidebar-group-label">快速建立</div>
+          <div className="sidebar-nav">
+            <button
+              type="button"
+              className="sidebar-nav-btn"
+              onClick={() => navigate('/automations/new?scope=next_post')}
+            >
+              <span>＋ 待命自動化（下一篇）</span>
+            </button>
+            <button
+              type="button"
+              className="sidebar-nav-btn"
+              onClick={() => navigate('/automations/new?scope=account_default')}
+            >
+              <span>＋ 全帳號預設規則</span>
             </button>
           </div>
-        ) : null}
+        </div>
 
-        {/* IG 個人頁式頁首 ＋ 4 張清晰 KPI 數據卡 */}
-        {status ? (
-          <>
-            <div className="profile-header">
-              <div className="profile-avatar">
-                {status.account?.profilePictureUrl ? (
-                  <img src={status.account.profilePictureUrl} alt="" />
-                ) : (
-                  <span className="profile-avatar-fallback">IG</span>
-                )}
-              </div>
-              <div className="profile-main">
-                <div className="profile-name-row">
-                  <span className="profile-username">
-                    {status.account?.username ? `@${status.account.username}` : '（尚未同步帳號）'}
-                  </span>
-                  <span className={`badge ${status.emergencyStop ? 'badge-danger' : 'badge-success'}`}>
-                    {status.emergencyStop ? '緊急停止中' : '自動回覆運作中'}
-                  </span>
+        {/* 左下角帳號與登出 */}
+        <div className="sidebar-footer">
+          <div className="sidebar-user-info">
+            <span className="sidebar-user-dot">{adminEmail ? adminEmail[0].toUpperCase() : 'M'}</span>
+            <span className="sidebar-user-email" title={adminEmail}>
+              {adminEmail || '管理員'}
+            </span>
+          </div>
+          <div className="sidebar-footer-actions">
+            <button className="btn btn-ghost btn-sm" onClick={() => navigate('/account')}>
+              密碼
+            </button>
+            <button className="btn btn-ghost btn-sm" onClick={logout}>
+              登出
+            </button>
+          </div>
+        </div>
+      </aside>
+
+      {/* 右側寬螢幕主工作區 */}
+      <main className="dashboard-main">
+        <div className="page-stack">
+          {error || syncNotice || syncErrors.length > 0 ? (
+            <div className="stack-sm">
+              {error ? <div className="alert alert-danger">{error}</div> : null}
+              {syncNotice ? <div className="alert alert-success">{syncNotice}</div> : null}
+              {syncErrors.map((e, i) => (
+                <div key={i} className="alert alert-danger">
+                  {e}
                 </div>
-                <div className="profile-sub-note">
-                  系統 24 小時即時監聽留言 Webhook，命中關鍵字即自動公開回覆與發送私訊
-                </div>
-              </div>
-              <div className="profile-actions">
-                <button className="btn btn-outline btn-sm" onClick={sync} disabled={syncing}>
-                  {syncing ? '同步中…' : '↻ 同步最新貼文'}
-                </button>
-                <button
-                  className={`btn btn-sm ${status.emergencyStop ? 'btn-primary' : 'btn-danger'}`}
-                  onClick={toggleEmergency}
-                >
-                  {status.emergencyStop ? '恢復系統' : '緊急停止'}
-                </button>
-              </div>
+              ))}
             </div>
+          ) : null}
 
+          {status && status.circuitBreakerStatus === 'open' ? (
+            <div className="alert alert-danger">
+              熔斷器已「自動」開啟：系統偵測到連續 Meta API 失敗，暫停所有發送以保護你的帳號（不是你操作的）。
+              確認 Instagram 沒有異常後，按「熔斷復歸」恢復發送。
+              <button className="btn btn-sm btn-primary alert-cta" onClick={resetCircuitBreaker}>
+                熔斷復歸
+              </button>
+            </div>
+          ) : null}
+
+          {/* 頁面標題列 */}
+          <div className="main-page-head">
+            <div>
+              <h1 className="page-title">
+                {activeTab === 'posts'
+                  ? '貼文與自動化總覽'
+                  : activeTab === 'stories'
+                    ? '限時動態自動化'
+                    : 'DM 成效趨勢分析'}
+              </h1>
+              <p className="profile-sub-note">
+                {activeTab === 'posts'
+                  ? '點選任一貼文即可設定關鍵字、公開回覆與私訊內容，或直接切換卡片右上角開關'
+                  : activeTab === 'stories'
+                    ? '管理進行中限時動態的自動私訊回覆（限動 24 小時過期後自動暫停）'
+                    : '追蹤每日、每週與每月的關鍵字觸發與私訊送達表現'}
+              </p>
+            </div>
+          </div>
+
+          {/* 4 張彩色識別 KPI 數據卡 */}
+          {status ? (
             <div className="stat-grid kpi-enhanced-grid">
-              <div className="stat-card">
+              <div className="stat-card kpi-accent-indigo">
                 <div className="stat-label">符合關鍵字留言</div>
                 <div className="stat-value">{status.total.matched.toLocaleString()}</div>
                 <div className="stat-delta">今日 +{status.today.matched.toLocaleString()}</div>
               </div>
-              <div className="stat-card">
+              <div className="stat-card kpi-accent-cyan">
                 <div className="stat-label">成功公開回覆</div>
                 <div className="stat-value">{status.total.publicReplySuccess.toLocaleString()}</div>
                 <div className="stat-delta">今日 +{status.today.publicReplySuccess.toLocaleString()}</div>
               </div>
-              <div className="stat-card">
+              <div className="stat-card kpi-accent-emerald">
                 <div className="stat-label">成功發送私訊 DM</div>
                 <div className="stat-value is-primary">{status.total.dmSuccess.toLocaleString()}</div>
                 <div className="stat-delta is-success">今日 +{status.today.dmSuccess.toLocaleString()}</div>
               </div>
-              <div className="stat-card">
+              <div className="stat-card kpi-accent-rose">
                 <div className="stat-label">執行失敗次數</div>
                 <div className={`stat-value ${status.total.failures > 0 ? 'is-danger' : 'is-muted'}`}>
                   {status.total.failures.toLocaleString()}
@@ -545,166 +659,188 @@ export function HomePage() {
                 <div className="stat-delta">今日 {status.today.failures.toLocaleString()}</div>
               </div>
             </div>
-          </>
-        ) : null}
+          ) : null}
 
-        {status?.series ? <DmTrendChart series={status.series} /> : null}
-
-        {/* 既有的待命／全帳號預設（新增入口在頁首導覽的「＋ 新增自動化」） */}
-        {pendingAutomations.length > 0 ? (
-          <div className="card">
-            <div className="section-head">
-              <span className="section-heading">未綁定的自動化</span>
-              <span className="count">{pendingAutomations.length}</span>
-              <span className="section-hint">點擊標籤可進入編輯或刪除</span>
-            </div>
-            <div className="pending-row">
-              {pendingAutomations.map((a) => (
-                <button
-                  key={a.automationId}
-                  type="button"
-                  className="chip chip-clickable"
-                  onClick={() => navigate(`/automations/new?scope=${a.applyScope}&automationId=${a.automationId}`)}
-                >
-                  <i
-                    className={`status-dot ${
-                      a.status === 'active' ? 'is-on' : a.status === 'paused' ? 'is-paused' : 'is-draft'
-                    }`}
-                    title={a.status === 'active' ? '啟用中' : a.status === 'paused' ? '已暫停' : '草稿'}
-                  />
-                  {a.applyScope === 'next_post' ? '待綁定' : '全帳號'}｜{a.name}
-                </button>
-              ))}
-            </div>
-          </div>
-        ) : null}
-
-        {/* 限動 */}
-        <div className="card">
-          <div className="section-head">
-            <span className="section-heading">限時動態</span>
-            <span className="count">{stories.length}</span>
-          </div>
-          <div className="story-row">
-            {stories.length === 0 ? (
-              <span className="state-note">目前沒有進行中的限時動態（按「↻ 同步」抓取）。</span>
-            ) : (
-              stories.map((s) => (
-                <StoryCircle
-                  key={s.id}
-                  story={s}
-                  active={s.automationStatus === 'active'}
-                  onClick={() => openEditor(s)}
-                />
-              ))
-            )}
-          </div>
-        </div>
-
-        {/* 貼文九宮格（含即時搜尋與狀態篩選） */}
-        <section>
-          <div className="posts-toolbar">
-            <div className="section-head" style={{ margin: 0 }}>
-              <span className="section-heading">貼文與 Reels</span>
-              <span className="count">{filteredPosts.length} / {posts.length}</span>
-            </div>
-            <div className="posts-filter-controls">
-              <input
-                type="search"
-                className="input posts-search-input"
-                value={postQuery}
-                onChange={(e) => setPostQuery(e.target.value)}
-                placeholder="搜尋貼文文案關鍵字…"
-              />
-              <div className="filter-pills">
-                {(
-                  [
-                    ['all', '全部'],
-                    ['active', '啟用中'],
-                    ['paused', '已暫停'],
-                    ['none', '未設定'],
-                  ] as const
-                ).map(([key, label]) => (
-                  <button
-                    key={key}
-                    type="button"
-                    className={`filter-pill ${postFilter === key ? 'is-active' : ''}`}
-                    onClick={() => setPostFilter(key)}
-                  >
-                    {label}
-                  </button>
-                ))}
-              </div>
-            </div>
-          </div>
-          {loading ? (
-            <div className="state-note">載入中…</div>
-          ) : posts.length === 0 ? (
-            <div className="card">
-              <div className="state-note">尚無貼文。按上方「↻ 同步最新貼文」從 Instagram 抓取。</div>
-            </div>
-          ) : filteredPosts.length === 0 ? (
-            <div className="card">
-              <div className="state-note">沒有符合搜尋或篩選條件的貼文。</div>
-            </div>
-          ) : (
-          <div className="media-grid">
-            {filteredPosts.map((m) => {
-              const stats = statsByMediaId.get(m.id);
-              return (
-                <div className="media-card" key={m.id}>
-                  <div className="media-thumb-wrap" onClick={() => openEditor(m)}>
-                    <Thumb url={m.thumbnailUrl} type={m.mediaType} />
-                    {m.automationId ? (
-                      <button
-                        type="button"
-                        className={`switch${m.automationStatus === 'active' ? ' is-on' : ''}`}
-                        disabled={togglingId === m.id}
-                        title={m.automationStatus === 'active' ? '自動回覆啟用中——點擊暫停' : '點擊啟用自動回覆'}
-                        aria-label="自動回覆開關"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          void toggleAutomation(m);
-                        }}
-                      />
-                    ) : null}
+          {/* 分頁 1：貼文與未綁定自動化 */}
+          {activeTab === 'posts' ? (
+            <>
+              {pendingAutomations.length > 0 ? (
+                <div className="card">
+                  <div className="section-head">
+                    <span className="section-heading">未綁定的自動化</span>
+                    <span className="count">{pendingAutomations.length}</span>
+                    <span className="section-hint">點擊標籤可進入編輯或刪除</span>
                   </div>
-                  <div className="media-card-body">
-                    {stats ? (
-                      <div className="media-stats-line">
-                        <span>觸發 <strong>{stats.triggered.toLocaleString()}</strong></span>
-                        <span>DM <strong>{stats.dmSuccess.toLocaleString()}</strong></span>
-                        {stats.failures > 0 ? (
-                          <span className="is-danger">失敗 <strong>{stats.failures.toLocaleString()}</strong></span>
-                        ) : null}
-                      </div>
-                    ) : null}
-                    <div className={`media-caption${m.caption ? '' : ' is-empty'}`}>
-                      {m.caption ?? '（無說明文字）'}
-                    </div>
-                    <div className="media-card-footer">
-                      {m.permalink ? (
-                        <a className="media-permalink" href={m.permalink} target="_blank" rel="noreferrer">
-                          在 IG 開啟 ↗
-                        </a>
-                      ) : (
-                        <span />
-                      )}
+                  <div className="pending-row">
+                    {pendingAutomations.map((a) => (
                       <button
-                        className={`btn btn-sm ${m.automationId ? 'btn-ghost' : 'btn-primary'}`}
-                        onClick={() => openEditor(m)}
+                        key={a.automationId}
+                        type="button"
+                        className="chip chip-clickable"
+                        onClick={() => navigate(`/automations/new?scope=${a.applyScope}&automationId=${a.automationId}`)}
                       >
-                        {m.automationId ? '編輯自動化' : '設定自動化'}
+                        <i
+                          className={`status-dot ${
+                            a.status === 'active' ? 'is-on' : a.status === 'paused' ? 'is-paused' : 'is-draft'
+                          }`}
+                          title={a.status === 'active' ? '啟用中' : a.status === 'paused' ? '已暫停' : '草稿'}
+                        />
+                        {a.applyScope === 'next_post' ? '待綁定' : '全帳號'}｜{a.name}
                       </button>
+                    ))}
+                  </div>
+                </div>
+              ) : null}
+
+              <section>
+                <div className="posts-toolbar">
+                  <div className="section-head" style={{ margin: 0 }}>
+                    <span className="section-heading">貼文與 Reels</span>
+                    <span className="count">
+                      {filteredPosts.length} / {posts.length}
+                    </span>
+                  </div>
+                  <div className="posts-filter-controls">
+                    <input
+                      type="search"
+                      className="input posts-search-input"
+                      value={postQuery}
+                      onChange={(e) => setPostQuery(e.target.value)}
+                      placeholder="搜尋貼文文案關鍵字…"
+                    />
+                    <div className="filter-pills">
+                      {(
+                        [
+                          ['all', '全部'],
+                          ['active', '啟用中'],
+                          ['paused', '已暫停'],
+                          ['none', '未設定'],
+                        ] as const
+                      ).map(([key, label]) => (
+                        <button
+                          key={key}
+                          type="button"
+                          className={`filter-pill ${postFilter === key ? 'is-active' : ''}`}
+                          onClick={() => setPostFilter(key)}
+                        >
+                          {label}
+                        </button>
+                      ))}
                     </div>
                   </div>
                 </div>
-              );
-            })}
-          </div>
-          )}
-        </section>
-      </div>
-    </>
+                {loading ? (
+                  <div className="state-note">載入中…</div>
+                ) : posts.length === 0 ? (
+                  <div className="card">
+                    <div className="state-note">尚無貼文。按左側「↻ 同步最新貼文」從 Instagram 抓取。</div>
+                  </div>
+                ) : filteredPosts.length === 0 ? (
+                  <div className="card">
+                    <div className="state-note">沒有符合搜尋或篩選條件的貼文。</div>
+                  </div>
+                ) : (
+                  <div className="media-grid media-grid-wide">
+                    {filteredPosts.map((m) => {
+                      const stats = statsByMediaId.get(m.id);
+                      return (
+                        <div className="media-card" key={m.id}>
+                          <div className="media-thumb-wrap" onClick={() => openEditor(m)}>
+                            <Thumb url={m.thumbnailUrl} type={m.mediaType} />
+                            {m.automationId ? (
+                              <button
+                                type="button"
+                                className={`switch${m.automationStatus === 'active' ? ' is-on' : ''}`}
+                                disabled={togglingId === m.id}
+                                title={m.automationStatus === 'active' ? '自動回覆啟用中——點擊暫停' : '點擊啟用自動回覆'}
+                                aria-label="自動回覆開關"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  void toggleAutomation(m);
+                                }}
+                              />
+                            ) : null}
+                          </div>
+                          <div className="media-card-body">
+                            {stats ? (
+                              <div className="media-stats-line">
+                                <span>
+                                  觸發 <strong>{stats.triggered.toLocaleString()}</strong>
+                                </span>
+                                <span>
+                                  DM <strong>{stats.dmSuccess.toLocaleString()}</strong>
+                                </span>
+                                {stats.failures > 0 ? (
+                                  <span className="is-danger">
+                                    失敗 <strong>{stats.failures.toLocaleString()}</strong>
+                                  </span>
+                                ) : null}
+                              </div>
+                            ) : null}
+                            <div className={`media-caption${m.caption ? '' : ' is-empty'}`}>
+                              {m.caption ?? '（無說明文字）'}
+                            </div>
+                            <div className="media-card-footer">
+                              {m.permalink ? (
+                                <a className="media-permalink" href={m.permalink} target="_blank" rel="noreferrer">
+                                  在 IG 開啟 ↗
+                                </a>
+                              ) : (
+                                <span />
+                              )}
+                              <button
+                                className={`btn btn-sm ${m.automationId ? 'btn-ghost' : 'btn-primary'}`}
+                                onClick={() => openEditor(m)}
+                              >
+                                {m.automationId ? '編輯自動化' : '設定自動化'}
+                              </button>
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </section>
+            </>
+          ) : null}
+
+          {/* 分頁 2：限時動態 */}
+          {activeTab === 'stories' ? (
+            <div className="card">
+              <div className="section-head">
+                <span className="section-heading">進行中的限時動態</span>
+                <span className="count">{stories.length}</span>
+              </div>
+              <div className="story-row">
+                {stories.length === 0 ? (
+                  <span className="state-note">目前沒有進行中的限時動態（按左側「↻ 同步最新貼文」抓取）。</span>
+                ) : (
+                  stories.map((s) => (
+                    <StoryCircle
+                      key={s.id}
+                      story={s}
+                      active={s.automationStatus === 'active'}
+                      onClick={() => openEditor(s)}
+                    />
+                  ))
+                )}
+              </div>
+            </div>
+          ) : null}
+
+          {/* 分頁 3：成效趨勢分析 */}
+          {activeTab === 'analytics' ? (
+            status?.series ? (
+              <DmTrendChart series={status.series} />
+            ) : (
+              <div className="card">
+                <div className="state-note">尚無趨勢資料。</div>
+              </div>
+            )
+          ) : null}
+        </div>
+      </main>
+    </div>
   );
 }
